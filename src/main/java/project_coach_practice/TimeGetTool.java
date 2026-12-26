@@ -15,23 +15,23 @@ import java.util.concurrent.locks.ReentrantLock;
  *      同一个实例的所有调用共享同一个桶；线程池是全局共享的。
  */
 public class TimeGetTool  {
-    private final long cataCity;//桶容量：桶里最多能攒多少个令牌（突发上限）
+    private final long capaCity ;//桶容量：桶里最多能攒多少个令牌（突发上限）
     private final Lock lock;    //保护 nowCatacity / lastTime 这两个可变状态
-    private double nowCatacity;//当前的容量：桶里现有的令牌数，用 double 是为了支持"攒了半个令牌"
+    private double nowCapacity;//当前的容量：桶里现有的令牌数，用 double 是为了支持"攒了半个令牌"
     private long lastTime;     //上一次补桶的时间戳（纳秒），用于计算时间差
     private static   final ThreadPoolExecutor executor=poolExecutor();//全局共享的重试调度池，类加载时创建一次
     private final double rate;//生成速率：每秒往桶里补充多少个令牌
 
     /**
-     * @param cataCity 桶容量，即允许的突发请求数上限，必须 >= 1
+     * @param capaCity 桶容量，即允许的突发请求数上限，必须 >= 1
      * @param rate     令牌生成速率（个/秒），限制在 (0, 10]
      */
-    TimeGetTool(long cataCity,double rate) {
-        if (cataCity < 1) throw new IllegalArgumentException("catacit必须大于1");
-        if(rate<=0||rate>10) throw new IllegalArgumentException("rate必须小于10和大于0");
-        this.cataCity = cataCity;
+    TimeGetTool(long capaCity,double rate) {
+        if (capaCity < 1) throw new IllegalArgumentException("catacit必须大于1");
+        if(rate<=0||rate>capaCity) throw new IllegalArgumentException("rate必须小于capacity和大于0");
+        this.capaCity = capaCity;
         this.lock = new ReentrantLock();
-        this.nowCatacity = cataCity;      //初始化为满桶：启动时允许先放过 cataCity 个突发请求
+        this.nowCapacity = capaCity;      //初始化为满桶：启动时允许先放过 cataCity 个突发请求
         this.lastTime = System.nanoTime();//记录创建时刻，作为第一次补桶的基准时间
         this.rate=rate;
     }
@@ -98,14 +98,14 @@ public class TimeGetTool  {
                 // ---- 惰性补桶：不启定时任务，每次调用时按流逝时间一次性补齐 ----
                 double between = (now - lastTime) / 1_000_000_000.0;//距上次补桶过去了多少秒
                 lastTime = now;
-                nowCatacity = Math.min(nowCatacity + between*rate, cataCity);//按速率补充，上限为桶容量
-                if (nowCatacity >= 1) {//桶里有完整的一个令牌
-                    nowCatacity -= 1;//扣减一个令牌
+                nowCapacity = Math.min(nowCapacity + between*rate, capaCity);//按速率补充，上限为桶容量
+                if (nowCapacity >= 1) {//桶里有完整的一个令牌
+                    nowCapacity -= 1;//扣减一个令牌
                     returns.complete(true);//申请成功，future 完成
                     return;//直接返回，不再安排重试
                 }
                 // ---- 令牌不足：计算攒够 1 个令牌还需要多久 ----
-                long need = (long) Math.ceil((1 - nowCatacity)/rate * 1_000_000_000L);//向上取整，避免提前醒来又不够
+                long need = (long) Math.ceil((1 - nowCapacity)/rate * 1_000_000_000L);//向上取整，避免提前醒来又不够
                 long remaing=deline-now;//距离 deadline 还剩多少纳秒
                 if (remaing <= 0L) {//已经过了 deadline，即使马上补满也来不及了
                     returns.complete(false);//以"未获取到令牌"结束，而不是抛异常
